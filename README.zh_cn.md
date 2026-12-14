@@ -4,7 +4,7 @@
 
 - **模组 id**：`vis_kubejs_soulstone`
 - **前置**：`mine_fargo`（我的魂石）1.4.3+、`kubejs` 2001.6.5+；`curios` **可选**（有它时 KJS 魂石自动可装备到魂石栏，我的魂石自身 1.4.3 仍依赖 Curios）
-- **版本**：1.0.0（Minecraft 1.20.1 / Forge 47.x）
+- **版本**：1.0.1（Minecraft 1.20.1 / Forge 47.x）
 
 > 英文索引见 [README.en_us.md](README.en_us.md)。
 
@@ -107,16 +107,19 @@ event.create('<命名空间>:<路径>', 'soul_stone')
   `vis_kubejs_soulstone:item/template/default_soul_stone_<名字>` 解析（因此资源包里的同名贴图也能用），
   并在日志里告警一次。若看到紫黑格，说明该约定路径下没有贴图。
 
-**全部 35 个内置模板名**：
+**全部 46 个内置模板名**：
 
 ```
-axe          ball         banana       block        boots
-bow          bowl         chestplate   creeper      crossbow
-egg          emerald      exclamation  eye          helmet
-hoe          horse        ingot        legging      monstrosity
-none         pig          pot          pickaxe      question
-rod          shield       shovel       shulker      silverfish
-skeleton     sword        villager     x            zombie
+arrow        axe          ball         banana       block
+bone         boots        bottle       bow          bowl
+bullet       chestplate   creeper      crossbow     dragon
+egg          emerald      exclamation  eye          fire
+heart        helmet       hoe          horse        ingot
+jelly        legging      lightning    monstrosity  none
+pickaxe      pig          pot          question     rod
+shield       shovel       shulker      silverfish   skeleton
+staff        sword        trident      villager     x
+zombie
 ```
 
 写错模板名**不会**中断启动：会在日志里告警一次，并按约定路径解析（贴图不存在时显示紫黑格）。
@@ -191,6 +194,42 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
   启动日志会打印 `彩蛋魂石规则校验失败，魂石 xxx 不会被注册：<具体原因>`，其它魂石不受影响；
 - 彩蛋继承魂石可以继续继承别的彩蛋继承魂石（递归彩蛋链合法），但不能继承自己或形成环（通用继承规则）。
 
+### 2.6 通用渲染 loader（可选，可与无尽贪婪联动）
+
+魂石可以给物品模型挂任意 Forge 模型 loader，用来调用其它模组的渲染效果。最典型的用法是
+**Re-Avaritia（无尽贪婪：重生）的宇宙星光**：
+
+```js
+event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
+  .template('ingot')
+  .tint('#ffffff')
+  .renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+```
+
+- 第一个参数是 loader 完整 id（`命名空间:路径`）；
+- 第二个参数是配置 JSON 字符串（必须是对象），会**原样合并进模型根对象**；也支持对象写法
+  `.renderLoaderJson('avaritia:cosmic', { cosmic: { mask: '#mask' } })`；
+- 配置里可用两个占位符：
+  - `#mask`：该魂石图标轮廓的 mask 纹理；
+  - `#icon`：该魂石最终使用的图标纹理；
+- mask **默认自动生成**（按图标不透明像素，写到 `assets/<魂石命名空间>/textures/mask/<路径>_mask.png`）；
+  想指定"只让某个特定区域发光"，用 `.renderMask('命名空间:mask/...')` 传自己的 mask 纹理：
+
+```js
+.renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+.renderMask('mypack:mask/item/my_stone_glow')
+```
+
+- mask 会同时写进模型 `textures`，确保被图集拼接（否则 loader 找不到 sprite）；
+- loader 所属模组未安装时**自动回退为普通模型**并告警，不会崩溃、不会硬前置；
+- 这些 JSON 写法属于"高级直通"，除了宇宙星光，还可以用 `avaritia:eternal`、`avaritia:hell`、
+  `avaritia:unstable`、`avaritia:halo` 等 Re-Avaritia 自带 loader，或其它模组注册的 loader；
+- 渲染效果是**客户端**行为：模型与 mask 在客户端资源加载时生成，服务端只负责物品逻辑。
+
+> Re-Avaritia 的 loader 配置示例（仅供参考，具体字段以对应模组为准）：
+> `{"cosmic":{"mask":"#mask"}}`、`{"eternal":{"mask":"#mask"}}`、`{"hell":{"mask":"#mask"}}`、
+> `{"unstable":{"mask":"#mask"}}`。
+
 ---
 
 ## 3. 能力系统
@@ -242,6 +281,8 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
 | `.dayTime(true)` | true=白天，false=夜晚 |
 | `.sneaking(true)` / `.sprinting(true)` / `.onFire(true)` / `.inWater(true)` / `.flying(true)` | 状态条件 |
 | `.mainhand('minecraft:stick')` / `.offhand(...)` | 手持物品条件 |
+| `.block('minecraft:stone', ...)` | 触发方块必须是这些方块之一（`break_block` / `use_block`） |
+| `.blockTag('minecraft:logs', ...)` | 触发方块必须带这些方块标签 |
 | `.condition(ctx => ctx.healthPercent() < 0.5)` | 自定义 JS 条件谓词 |
 
 ### 3.3 动作（AbilityBuilder）
@@ -260,6 +301,10 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
 | `.selfEffect('minecraft:speed', 秒, 等级)` | 给自己施加效果 |
 | `.knockback(强度)` | 击退目标 |
 | `.giveExp(点数)` | 给自身经验 |
+| `.giveItem('minecraft:diamond', 数量)` | 给自身物品（背包满时掉落在脚下） |
+| `.setHealth(值)` | 把自身血量设为该值（不会触发死亡） |
+| `.setTargetHealth(值)` | 把目标血量设为该值（不会触发死亡） |
+| `.killSelf()` / `.killTarget()` | 走标准死亡流程（触发死亡事件、掉落、击杀统计） |
 | `.command('指令')` | 以自身为执行者运行指令 |
 | `.cancel()` | 取消本次伤害事件 |
 | `.run(ctx => { ... })` | 内联 JS，在条件/动作之后执行 |
@@ -285,6 +330,7 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
 | `ctx.isDamageType('minecraft:magic')` | 伤害类型判断 |
 | `ctx.targetIs('minecraft:zombie')` | 目标类型判断 |
 | `ctx.mainhand()` / `ctx.offhand()` | 手持物品 |
+| `ctx.blockId()` / `ctx.blockState()` | 触发方块 id / BlockState（`break_block`、`use_block`） |
 | `ctx.luck()` | 幸运值 |
 | `ctx.persistentInt('键')` / `ctx.setPersistentInt('键', 值)` | 实体持久数据 |
 
@@ -307,6 +353,44 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
 | `ctx.heal(v)` / `ctx.ignite(秒)` | 回复 / 点燃 |
 | `ctx.effect('id', 秒, 等级)` / `ctx.selfEffect(...)` / `ctx.removeEffect('id')` | 效果 |
 | `ctx.knockback(强度)` / `ctx.giveExp(n)` / `ctx.command('指令')` | 击退 / 经验 / 指令 |
+| `ctx.giveItem('id', 数量)` | 给佩戴者物品 |
+| `ctx.setHealth(值)` / `ctx.setTargetHealth(值)` | 设置血量（不会触发死亡） |
+| `ctx.killSelf()` / `ctx.killTarget()` | 标准死亡流程 |
+
+**附近实体与范围属性**
+
+| 方法 | 说明 |
+|---|---|
+| `ctx.nearby(半径)` | 半径内所有存活生物（不含自己，半径上限 64） |
+| `ctx.nearbyMonsters(半径)` | 怪物（`Enemy`） |
+| `ctx.nearbyAnimals(半径)` | 动物（`Animal`） |
+| `ctx.nearbyMinions(半径)` | 佩戴者的仆从（主人是佩戴者的 `OwnableEntity` / 已驯服生物） |
+| `ctx.nearbyAllies(半径)` | 仆从 + 同队 + 自己驯服的生物 |
+| `ctx.nearbyPlayers(半径)` | 玩家 |
+| `ctx.nearbyWhere(半径, 实体 => 条件)` | 自定义筛选 |
+| `ctx.isMinion(实体)` | 该实体是否是佩戴者的仆从 |
+| `ctx.modifyAttribute(实体, '属性id', 数值, 运算, 秒数)` | 给目标施加/刷新临时属性修饰符 |
+| `ctx.modifySelfAttribute('属性id', 数值, 运算, 秒数)` | 给自己施加/刷新临时属性修饰符 |
+
+示例（写进 `.run(ctx => { ... })` 或 `SoulStoneEvents`）：
+
+```js
+// 16 格内所有怪物移动速度 -100%
+ctx.nearbyMonsters(16).forEach(mob =>
+  ctx.modifyAttribute(mob, 'minecraft:generic.movement_speed', -1, 'multiply_total', 2))
+
+// 16 格内所有仆从攻击力 +100%
+ctx.nearbyMinions(16).forEach(minion =>
+  ctx.modifyAttribute(minion, 'minecraft:generic.attack_damage', 1, 'multiply_total', 2))
+```
+
+- 同一「魂石 + 能力 + 目标 + 属性」共用一个 UUID：重复施加只刷新时长与数值，**不会叠加**；
+- 到期由服务端自动移除；实体死亡/卸载也会自然清理；
+- 属性 id 写错或对应模组未安装时只告警一次并跳过，不会崩溃；
+- 属性修饰符在服务端生效（移动速度、攻击力等 AI/结算均为服务端权威），客户端面板不保证实时同步。
+
+> 1.20.1 没有通用的"跳跃高度"属性（只有马的 `minecraft:horse.jump_strength`），
+> 减速类效果请用 `minecraft:generic.movement_speed`；想做跳跃压制可以用 `ctx.command` 或自定义模组事件。
 
 ### 3.5 冷却与限次
 
@@ -344,6 +428,7 @@ event.create('vis_soulstone:miner_soul_stone', 'soul_stone')
 | 开关 | 复合魂石整体一个开关；每个组成魂石自己的开关也仍然生效 |
 | 伊始之魂 | 自动继承复合魂石（等同继承它的全部组成魂石） |
 | 箱子/末影箱 | 可以放入；放入后按组成魂石生效 |
+| **互斥** | 同一份组成魂石不能同时通过"叶子"和"复合魂石"生效：装备时双向拦截（叶子↔含它的复合、共享叶子的两个复合、同种重复），避免属性重复计算 |
 
 ### 4.3 自动配方
 
@@ -368,7 +453,7 @@ event.create('vis_soulstone:miner_soul_stone', 'soul_stone')
 
 ### 4.5 与「我的魂石」原生能力的兼容
 
-本模组对「我的魂石」做了 3 处最小注入（版本锁定 `1.4.3`，注入失败会直接报错而不是静默失效）：
+本模组对「我的魂石」做了 3 处最小注入（最低兼容 `1.4.3`；注入是**可选**的：我的魂石后续版本若改动了这些方法，只会在启动日志告警、不会崩溃，等本模组后续版本再适配）：
 
 1. `SoulAttributeHandler.components(Item)`：把复合魂石展开成组成魂石；伊始之魂的组成物里剔除我们的复合魂石，避免属性重复计算；
 2. `SoulAttributeHandler.isAggregate(Item)`：复合魂石按聚合魂石处理；
@@ -504,13 +589,14 @@ SoulStoneAPI.fire(ctx);
 
 ## 9. 已知限制
 
-1. **反向排他**：先装备复合魂石、再装备它继承的原生魂石时，原生魂石的 `canEquip` 不认识复合魂石，仍会允许同时装备（属性会叠加）。我们只能在复合魂石这一侧拒绝"组成魂石已装备"。
-2. **伊始之魂的原生重复计算**：我的魂石对「聚合魂石 + 其叶子」会各算一次属性（既有行为）。我们只从伊始之魂的组成物里剔除**我们的复合魂石**，不改变它原有逻辑。
-3. **自定义纹理的动画帧**：如果组成魂石的贴图既不在 `kubejs/assets` 也不在对应模组 jar 里（例如只存在于第三方资源包），运行时会读不到，该帧被跳过。
-4. **tick 触发器**：玩家每 tick 触发；非玩家实体（女仆等）为每秒触发一次，以降低性能开销。
-5. **复合魂石的能力/属性声明**会被忽略（只继承组成魂石）。
-6. **内联 JS 能力在服务端执行**，只有服务端可见的效果；客户端表现请用 `command`（粒子/音效）等方式。
-7. **Curios**：本模组不硬性前置 Curios，代码层按"检测到才启用"处理——没有 Curios 时可正常加载（只是魂石不能装备到饰品栏）；有 Curios 时所有 KJS 魂石自动可装备到魂石栏，无需任何配置。我的魂石 1.4.3 自身仍依赖 Curios，因此实际整合包中 Curios 总是存在。
+1. **伊始之魂的原生重复计算**：我的魂石对「聚合魂石 + 其叶子」会各算一次属性（既有行为）。我们只从伊始之魂的组成物里剔除**我们的复合魂石**与**彩蛋魂石**，不改变它原有逻辑。
+2. **范围属性的客户端同步**：`ctx.modifyAttribute` 施加的是服务端临时修饰符，移动速度、攻击力等结算均在服务端生效；客户端属性面板不保证实时刷新（不影响实际效果）。
+3. **没有通用"跳跃高度"属性**：1.20.1 只有马的 `minecraft:horse.jump_strength`，想压制跳跃请用 `movement_speed`、`ctx.command` 或自定义模组事件。
+4. **自定义纹理的动画帧**：如果组成魂石的贴图既不在 `kubejs/assets` 也不在对应模组 jar 里（例如只存在于第三方资源包），运行时会读不到，该帧被跳过。
+5. **tick 触发器**：玩家每 tick 触发；非玩家实体（女仆等）为每秒触发一次，以降低性能开销。
+6. **复合魂石的能力/属性声明**会被忽略（只继承组成魂石）。
+7. **内联 JS 能力在服务端执行**，只有服务端可见的效果；客户端表现请用 `command`（粒子/音效）等方式。
+8. **Curios**：本模组不硬性前置 Curios，代码层按"检测到才启用"处理——没有 Curios 时可正常加载（只是魂石不能装备到饰品栏）；有 Curios 时所有 KJS 魂石自动可装备到魂石栏，无需任何配置。我的魂石 1.4.3 自身仍依赖 Curios，因此实际整合包中 Curios 总是存在。
 
 ---
 
@@ -559,6 +645,7 @@ kubejs/
 ```
 assets/vis_kubejs_soulstone/textures/item/template/*.png
 ```
+
 
 
 
