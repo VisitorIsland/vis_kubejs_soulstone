@@ -4,7 +4,7 @@
 
 - **模组 id**：`vis_kubejs_soulstone`
 - **前置**：`mine_fargo`（我的魂石）1.4.3+、`kubejs` 2001.6.5+；`curios` **可选**（有它时 KJS 魂石自动可装备到魂石栏，我的魂石自身 1.4.3 仍依赖 Curios）
-- **版本**：1.0.1（Minecraft 1.20.1 / Forge 47.x）
+- **版本**：1.0.2（Minecraft 1.20.1 / Forge 47.x）
 
 > 英文索引见 [README.en_us.md](README.en_us.md)。
 
@@ -151,6 +151,31 @@ zombie
 
 属性数值与「我的魂石」原生魂石一样，走 Curios 的属性修正，装备/卸下立即生效。
 
+**条件属性 / 动态属性**
+
+```js
+// 条件：手持剑时 +5 攻击
+.attributeWhen('minecraft:generic.attack_damage', 5, 'addition',
+               ctx => ctx.mainhandTag('minecraft:swords'))
+
+// 动态：每有一枚生效魂石 +2 最大生命
+.attributeDynamic('minecraft:generic.max_health',
+                  ctx => ctx.activeStones().size() * 2, 'addition')
+
+// 动态 + 条件
+.attributeDynamicWhen('minecraft:generic.attack_damage',
+                      ctx => ctx.attribute('minecraft:generic.attack_damage') * 0.1,
+                      'addition', ctx => ctx.isSneaking())
+
+// 该魂石动态属性的刷新间隔（默认 20 tick）
+.attributeInterval(10)
+```
+
+- 静态 `attribute(...)` 仍走 Curios，装备/卸下立即生效；
+- 动态/条件属性由本模组每 `attributeInterval` tick 重算一次（按实体相位分散），卸下/失效后自动移除；
+- 刷新时可以用 `ctx.attribute / inventory / curio / tag` 等任意查询；
+- 只在服务端生效，工具提示不显示动态数值。
+
 ### 2.4 能力
 
 ```js
@@ -230,6 +255,25 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 > `{"cosmic":{"mask":"#mask"}}`、`{"eternal":{"mask":"#mask"}}`、`{"hell":{"mask":"#mask"}}`、
 > `{"unstable":{"mask":"#mask"}}`。
 
+### 2.7 脚本内命名与描述
+
+不想写语言文件时，可以直接在脚本里命名：
+
+```js
+.name('屠龙魂石')
+.name('zh_cn', '屠龙魂石').name('en_us', 'Dragon Slayer')
+
+.desc('手持龙息时攻击力 +10')
+.desc('zh_cn', '第一行\n第二行').desc('en_us', 'Line one\nLine two')
+```
+
+- 设置了 `.name` / `.desc` 后，运行时直接覆盖显示名与描述，不再读取
+  `item.<ns>.<path>` / `tooltip.<ns>.<path>.desc`；
+- 客户端按当前语言取，服务端回退 `en_us` → 第一条；描述支持 `\n` 换行；
+- 同时会自动生成 `assets/vis_kubejs_soulstone/lang/<语言>.json`（会合并本模组自带 lang，不覆盖其它文件），
+  方便其它模组/资源包读取；
+- 不写 `.name` / `.desc` 的魂石完全保持原来的语言文件行为。
+
 ---
 
 ## 3. 能力系统
@@ -283,6 +327,10 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `.mainhand('minecraft:stick')` / `.offhand(...)` | 手持物品条件 |
 | `.block('minecraft:stone', ...)` | 触发方块必须是这些方块之一（`break_block` / `use_block`） |
 | `.blockTag('minecraft:logs', ...)` | 触发方块必须带这些方块标签 |
+| `.attributeAbove(id, 值)` / `.attributeBelow(id, 值)` | 自身属性条件 |
+| `.hasItem(id, 数量)` / `.hasItemTag(tag)` | 背包/护甲/饰品物品条件 |
+| `.hasStone(id)` | 必须已装备该魂石 |
+| `.effectCountAtLeast(n)` | 药水效果数量下限 |
 | `.condition(ctx => ctx.healthPercent() < 0.5)` | 自定义 JS 条件谓词 |
 
 ### 3.3 动作（AbilityBuilder）
@@ -305,6 +353,9 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `.setHealth(值)` | 把自身血量设为该值（不会触发死亡） |
 | `.setTargetHealth(值)` | 把目标血量设为该值（不会触发死亡） |
 | `.killSelf()` / `.killTarget()` | 走标准死亡流程（触发死亡事件、掉落、击杀统计） |
+| `.damage(数值, 伤害类型)` | 对当前目标造成伤害（来源 = 佩戴者） |
+| `.damageBypass(数值, 伤害类型)` | 同上，绕过无敌帧 |
+| `.interval(tick)` | tick 触发器的检查间隔（默认 20） |
 | `.command('指令')` | 以自身为执行者运行指令 |
 | `.cancel()` | 取消本次伤害事件 |
 | `.run(ctx => { ... })` | 内联 JS，在条件/动作之后执行 |
@@ -356,6 +407,39 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `ctx.giveItem('id', 数量)` | 给佩戴者物品 |
 | `ctx.setHealth(值)` / `ctx.setTargetHealth(值)` | 设置血量（不会触发死亡） |
 | `ctx.killSelf()` / `ctx.killTarget()` | 标准死亡流程 |
+| `ctx.damage(target, 数值, '伤害类型')` | 主动伤害，来源 = 佩戴者 |
+| `ctx.damage(target, 数值, 类型, null)` | 无来源伤害 |
+| `ctx.damageBypass(...)` / `ctx.damageFormulaBypass(...)` | 绕过无敌帧 |
+| `ctx.damageFormula(target, (ctx, target) => 数值, 类型)` | 公式伤害 |
+
+**属性 / 物品 / 空间 / 便利查询**
+
+| 方法 | 说明 |
+|---|---|
+| `ctx.attribute('id')` / `ctx.attributeBase('id')` | 自身属性总值 / 基础值 |
+| `ctx.attributeOf(entity, 'id')` / `ctx.attributeBaseOf(...)` | 任意实体的属性 |
+| `ctx.hasAttribute('id')` | 该实体是否有此属性 |
+| `ctx.inventory()` / `ctx.inventoryAll()` | 主背包 / 全部物品 |
+| `ctx.armor('head')` / `ctx.armorItems()` | 护甲 |
+| `ctx.curios()` / `ctx.curios('soul_stone')` | 饰品（无 Curios 为空） |
+| `ctx.countItem('id')` / `ctx.countItemTag('tag')` | 物品计数 |
+| `ctx.hasItem(...)` / `ctx.hasItemTag(...)` / `ctx.mainhandTag(...)` / `ctx.offhandTag(...)` | 物品判断 |
+| `ctx.itemHasTag(stack, 'tag')` / `ctx.entityHasTag(entity, 'tag')` | 物品 / 实体类型标签 |
+| `ctx.activeStones()` / `ctx.stoneCount()` / `ctx.hasStone('id')` | 当前生效魂石 |
+| `ctx.effectCount()` / `ctx.hasEffect('id')` / `ctx.effectAmplifier('id')` / `ctx.effectDuration('id')` | 药水效果 |
+| `ctx.inSight(半径)` / `ctx.outOfSight(半径)` | 视线内 / 视线外（raycast） |
+| `ctx.inSightWhere(...)` / `ctx.outOfSightWhere(...)` | 带谓词的视线筛选 |
+| `ctx.cone(半径, 总角度)` / `ctx.cone(半径, 总角度, true)` | 锥形（true = 忽略俯仰） |
+| `ctx.coneWhere(半径, 角度, 谓词)` / `ctx.coneWhere(半径, 角度, true, 谓词)` | 带谓词锥形 |
+| `ctx.canSee(entity)` / `ctx.distanceTo(entity)` | 单目标视线 / 距离 |
+| `ctx.health()` / `ctx.maxHealth()` / `ctx.absorption()` / `ctx.armorValue()` / `ctx.toughness()` / `ctx.isDead()` | 生命 / 防御 |
+| `ctx.foodLevel()` / `ctx.saturation()` / `ctx.xpLevel()` / `ctx.xpTotal()` / `ctx.xpProgress()` | 饥饿 / 经验 |
+| `ctx.dimensionId()` / `ctx.biomeId()` / `ctx.lightLevel()` / `ctx.y()` | 世界信息 |
+| `ctx.isDay()` / `ctx.isNight()` / `ctx.isRaining()` / `ctx.isThundering()` | 天气 / 时间 |
+| `ctx.targetHealth()` / `ctx.targetMaxHealth()` / `ctx.targetArmorValue()` | 目标数值 |
+| `ctx.isSneaking()` / `ctx.isSprinting()` / `ctx.isOnFire()` / `ctx.isInWater()` / `ctx.isFlying()` | 状态 |
+| `ctx.isAllied(entity)` / `ctx.teamName()` | 队伍关系 |
+| `ctx.persistentDouble/String/Boolean(k)` + `setPersistentXxx` | 持久数据 |
 
 **附近实体与范围属性**
 
@@ -397,6 +481,9 @@ ctx.nearbyMinions(16).forEach(minion =>
 - 冷却键 = `魂石 id + 能力序号`，每个玩家（实体）独立，存放在实体持久数据里；
 - `.cooldown(秒)` 与 `ctx.cooledDown()` 使用同一个冷却；
 - 判定顺序：静态条件 → 冷却是否就绪 → 概率 → 限次 → 消耗冷却 → 执行动作 → 执行内联 JS；
+- `tick` 触发器默认 **20 tick 检查一次**，可用 `.interval(tick)` 覆盖，或用魂石级
+  `.tickInterval(tick)` 设置默认值；不同能力会按序号做相位分散，避免同一 tick 扎堆；
+- 非玩家实体（女仆等）的 `tick` 仍按每秒采样一次，因此实际间隔是"20 tick 的整数倍"。
 - 概率没通过时不会消耗冷却与限次。
 
 ---
@@ -584,6 +671,8 @@ SoulStoneAPI.fire(ctx);
 - 复合魂石不需要写描述键：会自动拼接组成魂石的描述；
 - 语言文件放在 `kubejs/assets/<命名空间>/lang/zh_cn.json`；
 - 模组自带 `zh_cn` / `en_us` 只包含标签页名与"能力已关闭"提示。
+- 也可以完全不写语言文件：用 `.name(...)` / `.desc(...)` 在脚本内命名（见 2.7），
+  同时会自动生成 `assets/vis_kubejs_soulstone/lang/<语言>.json`。
 
 ---
 
@@ -591,12 +680,14 @@ SoulStoneAPI.fire(ctx);
 
 1. **伊始之魂的原生重复计算**：我的魂石对「聚合魂石 + 其叶子」会各算一次属性（既有行为）。我们只从伊始之魂的组成物里剔除**我们的复合魂石**与**彩蛋魂石**，不改变它原有逻辑。
 2. **范围属性的客户端同步**：`ctx.modifyAttribute` 施加的是服务端临时修饰符，移动速度、攻击力等结算均在服务端生效；客户端属性面板不保证实时刷新（不影响实际效果）。
-3. **没有通用"跳跃高度"属性**：1.20.1 只有马的 `minecraft:horse.jump_strength`，想压制跳跃请用 `movement_speed`、`ctx.command` 或自定义模组事件。
-4. **自定义纹理的动画帧**：如果组成魂石的贴图既不在 `kubejs/assets` 也不在对应模组 jar 里（例如只存在于第三方资源包），运行时会读不到，该帧被跳过。
-5. **tick 触发器**：玩家每 tick 触发；非玩家实体（女仆等）为每秒触发一次，以降低性能开销。
-6. **复合魂石的能力/属性声明**会被忽略（只继承组成魂石）。
-7. **内联 JS 能力在服务端执行**，只有服务端可见的效果；客户端表现请用 `command`（粒子/音效）等方式。
-8. **Curios**：本模组不硬性前置 Curios，代码层按"检测到才启用"处理——没有 Curios 时可正常加载（只是魂石不能装备到饰品栏）；有 Curios 时所有 KJS 魂石自动可装备到魂石栏，无需任何配置。我的魂石 1.4.3 自身仍依赖 Curios，因此实际整合包中 Curios 总是存在。
+3. **动态/条件属性的刷新延迟**：按 `attributeInterval`（默认 20 tick）重算，最多有约 1 秒延迟；只在服务端生效，工具提示不显示动态数值。
+4. **没有通用"跳跃高度"属性**：1.20.1 只有马的 `minecraft:horse.jump_strength`，想压制跳跃请用 `movement_speed`、`ctx.command` 或自定义模组事件。
+5. **`damageBypass` 只绕过无敌帧**：生物自身的伤害免疫（如火焰免疫）仍然生效。
+6. **自定义纹理的动画帧**：如果组成魂石的贴图既不在 `kubejs/assets` 也不在对应模组 jar 里（例如只存在于第三方资源包），运行时会读不到，该帧被跳过。
+7. **tick 触发器**：默认 20 tick 检查一次（`.interval()` / `.tickInterval()` 可调）；非玩家实体（女仆等）按每秒采样，实际间隔是 20 tick 的整数倍。
+8. **复合魂石的能力/属性声明**会被忽略（只继承组成魂石）。
+9. **内联 JS 能力在服务端执行**，只有服务端可见的效果；客户端表现请用 `command`（粒子/音效）等方式。
+10. **Curios**：本模组不硬性前置 Curios，代码层按"检测到才启用"处理——没有 Curios 时可正常加载（只是魂石不能装备到饰品栏）；有 Curios 时所有 KJS 魂石自动可装备到魂石栏，无需任何配置。我的魂石 1.4.3 自身仍依赖 Curios，因此实际整合包中 Curios 总是存在。
 
 ---
 
@@ -645,6 +736,7 @@ kubejs/
 ```
 assets/vis_kubejs_soulstone/textures/item/template/*.png
 ```
+
 
 
 
