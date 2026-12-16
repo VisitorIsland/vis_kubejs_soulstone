@@ -4,7 +4,7 @@
 
 - **模组 id**：`vis_kubejs_soulstone`
 - **前置**：`mine_fargo`（我的魂石）1.4.3+、`kubejs` 2001.6.5+；`curios` **可选**（有它时 KJS 魂石自动可装备到魂石栏，我的魂石自身 1.4.3 仍依赖 Curios）
-- **版本**：1.0.2（Minecraft 1.20.1 / Forge 47.x）
+- **版本**：1.0.3（Minecraft 1.20.1 / Forge 47.x）· 详见文末[版本记录](#13-版本记录)
 
 > 英文索引见 [README.en_us.md](README.en_us.md)。
 
@@ -23,6 +23,8 @@
 9. [已知限制](#9-已知限制)
 10. [常见错误](#10-常见错误)
 11. [文件结构](#11-文件结构)
+12. [调试命令与配置](#12-调试命令与配置)
+13. [版本记录](#13-版本记录)
 
 ---
 
@@ -107,20 +109,22 @@ event.create('<命名空间>:<路径>', 'soul_stone')
   `vis_kubejs_soulstone:item/template/default_soul_stone_<名字>` 解析（因此资源包里的同名贴图也能用），
   并在日志里告警一次。若看到紫黑格，说明该约定路径下没有贴图。
 
-**全部 46 个内置模板名**：
+**全部 49 个内置模板名**：
 
 ```
-arrow        axe          ball         banana       block
-bone         boots        bottle       bow          bowl
-bullet       chestplate   creeper      crossbow     dragon
-egg          emerald      exclamation  eye          fire
-heart        helmet       hoe          horse        ingot
-jelly        legging      lightning    monstrosity  none
-pickaxe      pig          pot          question     rod
-shield       shovel       shulker      silverfish   skeleton
-staff        sword        trident      villager     x
-zombie
+arrow         axe           ball          banana        block
+bone          boots         bottle        bow           bowl
+bullet        chestplate    colorful      creeper       crossbow
+dragon        egg           emerald       exclamation   eye
+fire          hat           heart         helmet        hoe
+horse         ingot         jelly         legging       lightning
+monstrosity   none          note          pickaxe       pig
+pot           question      rod           shield        shovel
+shulker       silverfish    skeleton      staff         sword
+trident       villager      x             zombie
 ```
+
+> 1.0.3 最终版：`ingot` 模板画面更新（轮廓不变）；新增 `colorful`（彩色原图，建议 `.tint('#ffffff')` 保持原色）、`hat`、`note`。
 
 写错模板名**不会**中断启动：会在日志里告警一次，并按约定路径解析（贴图不存在时显示紫黑格）。
 
@@ -219,37 +223,131 @@ event.create('vis_soulstone:secret_soul_stone', 'soul_stone')
   启动日志会打印 `彩蛋魂石规则校验失败，魂石 xxx 不会被注册：<具体原因>`，其它魂石不受影响；
 - 彩蛋继承魂石可以继续继承别的彩蛋继承魂石（递归彩蛋链合法），但不能继承自己或形成环（通用继承规则）。
 
-### 2.6 通用渲染 loader（可选，可与无尽贪婪联动）
+### 2.6 通用渲染 loader、宇宙星光遮罩与顶层覆盖（可选，可与无尽贪婪联动）
 
 魂石可以给物品模型挂任意 Forge 模型 loader，用来调用其它模组的渲染效果。最典型的用法是
 **Re-Avaritia（无尽贪婪：重生）的宇宙星光**：
 
 ```js
 event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
-  .template('ingot')
+  .template('hat')
   .tint('#ffffff')
   .renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+  .renderMaskPreset('inside')
 ```
 
 - 第一个参数是 loader 完整 id（`命名空间:路径`）；
 - 第二个参数是配置 JSON 字符串（必须是对象），会**原样合并进模型根对象**；也支持对象写法
   `.renderLoaderJson('avaritia:cosmic', { cosmic: { mask: '#mask' } })`；
 - 配置里可用两个占位符：
-  - `#mask`：该魂石图标轮廓的 mask 纹理；
-  - `#icon`：该魂石最终使用的图标纹理；
-- mask **默认自动生成**（按图标不透明像素，写到 `assets/<魂石命名空间>/textures/mask/<路径>_mask.png`）；
-  想指定"只让某个特定区域发光"，用 `.renderMask('命名空间:mask/...')` 传自己的 mask 纹理：
+  - `#mask`：遮罩纹理（按下面的规则生成或取得）；
+  - `#icon`：最终基础图标纹理（使用了 `.renderBaseOverlay()` 时是合成后的图标）；
+- 其余配置原样透传。
+
+**先理解 Avaritia 宇宙星光的实际行为**（决定了"保留边框"要怎么做）：
+
+- loader **先画基础图标，再画星空**（星空永远在图标之上）。Avaritia 本身没有"画完星空再叠一层"的模型配置；
+  本模组额外提供一个**可选的客户端 Mixin**：给魂石加 `.renderTopOverlay(...)` 后，会在 Avaritia 的模型画完星空/光晕后再画一层覆盖图（见下文"顶层覆盖"）；
+- 星空的透明度是 `col.a *= mask.r * opacity`：遮罩只读**红色通道**（R），不读 alpha、也不读彩色；
+- 仅靠遮罩实现"边框内星空"时：让**遮罩只在内部有值**（例如 `inside`），边框由**基础图标本身**提供；但灰阶遮罩会让星空按 R 值半透明，且遮罩只能限制星空出现范围，不能把边框画在星空之上。要得到"边框/图案完全盖在星空上方"的观感，请用 `.renderTopOverlay()`；
+- 不写遮罩选项时，遮罩默认按整颗图标轮廓生成（旧行为，整颗石头都会是星空）。
+
+**内置遮罩预设**（位于 `assets/vis_kubejs_soulstone/textures/mask/render/`，17×17）：
+
+| 预设名 | 形状 |
+|---|---|
+| `inside` | 外框以内全部（最常用的"边框内星空"） |
+| `border` | 只有外框（星空只在边框上；遮罩本身较暗，星空偏淡） |
+| `thick_frame` | 粗外框 |
+| `stent` | 外框 + 中间条（33 像素） |
+| `nobone` | 除中间条外的全部 |
+| `colorful_inside`、`colorful_border`、`colorful_thick_frame`、`colorful_stent`、`colorful_nobone` | 同形状的彩色版本（适合做顶层覆盖或基础叠加图，见下） |
+
+- 预设会**按当前图标轮廓自动裁剪**，不会把星空画到图标外面；
+- 这批预设与 1.0.3 内置新模板 `colorful` / `hat` / `note` / `ingot` 的轮廓逐像素配套；
+- 遮罩会同时写进模型 `textures`，保证被图集拼接（否则 loader 找不到 sprite）。
+
+**自定义遮罩 / 挖空 / 基础叠加（玩家自行放图）**：
+
+- 把 PNG 放到 `kubejs/assets/<任意命名空间>/textures/` 下，代码里用 `'命名空间:路径'`
+  （不含 `textures/` 前缀、不含 `.png`）。例如
+  `kubejs/assets/mypack/textures/mask/item/my_stone_glow.png` → `'mypack:mask/item/my_stone_glow'`；
+- 需要参与裁剪/内缩/挖空/叠加处理的自定义图，必须能被生成阶段读取（放在 `kubejs/assets/<命名空间>/textures/...` 或随模组 jar 提供；仅存在于第三方资源包的图无法在生成阶段读取，会被跳过并在客户端日志告警一次）；纯 `.renderMask('ns:path')` 原样使用时不在此限；
+- `.renderMask('命名空间:路径')`：完全自定义遮罩（原样使用，不按轮廓裁剪、不做预设裁剪）；
+- `.renderMaskPreset('inside')`：使用内置预设；参数含冒号时按自定义路径处理（等同 `.renderMask`）；
+- `.renderInset(n)`：把遮罩向内腐蚀 n 像素（0~8），保留图标外沿 n 像素原图、不铺星空；
+- `.renderCutout('border')`：挖空——挖空图"有内容"（alpha > 0 且非纯黑）的像素处不渲染星空、保留原图标；
+  参数可用**内置预设名**或 `命名空间:路径`；
+- `.renderBaseOverlay('colorful_border')`：把叠加图按 alpha 合成进基础图标（layer0）——
+  这是把图案补在底层图标上，**不是**盖在星空上方（位于星空之下、受 `.tint()` 影响）；参数同样支持**内置预设名**或 `命名空间:路径`；
+- 上述操作可以组合（见文末示例）；未指定遮罩/预设时仍按图标轮廓自动生成。
 
 ```js
+// 模板自带边框 + 内部星空
+.template('hat').tint('#ffffff')
 .renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+.renderMaskPreset('inside')
+
+// 自动遮罩内缩 1 像素（保留外沿）
+.template('sword').tint('#ffffff')
+.renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+.renderInset(1)
+
+// 预设内缩 + 用边框挖空（星空只在更靠内的区域）
+.renderMaskPreset('inside').renderInset(2).renderCutout('border')
+
+// 彩色边框合成进基础图标，星空在内部
+.template('ingot').tint('#ffffff')
+.renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+.renderBaseOverlay('colorful_border')
+.renderMaskPreset('inside')
+
+// 自定义遮罩/挖空/叠加图
 .renderMask('mypack:mask/item/my_stone_glow')
+.renderCutout('mypack:mask/item/my_cutout')
+.renderBaseOverlay('mypack:mask/item/my_frame')
 ```
 
-- mask 会同时写进模型 `textures`，确保被图集拼接（否则 loader 找不到 sprite）；
+**顶层覆盖 `.renderTopOverlay()`：把遮罩/边框真正盖在星空上方**
+
+- `.renderTopOverlay(预设名或'命名空间:路径')`：在 Re-Avaritia 的模型渲染完基础图标与星空/光晕之后，再把该贴图画一层在最上面。
+  **不透明像素会盖住星空和基础图标，透明像素透出下方内容**；它既不是 cosmic 的 mask，也不会合成进基础图标；
+- 覆盖图按**原色**显示，**不受 `.tint()` 染色**；使用 cutout 绘制（alpha = 0 不画，其余按不透明绘制），建议贴图只使用 0/255 透明度；
+- 参数支持内置预设名（尤其是 `colorful_border`、`colorful_inside` 等彩色版；灰度预设也可作为单色覆盖）或自定义 `命名空间:路径`；
+- 自定义顶层覆盖贴图必须放在会被 blocks 图集拼接的目录：推荐
+  `kubejs/assets/<命名空间>/textures/mask/...`，代码里写 `'<命名空间>:mask/...'`
+  （Re-Avaritia 的图集配置会把所有命名空间的 `textures/mask/**` 拼进 blocks 图集）；
+  仅存在于第三方资源包或放在未被拼接目录的图，运行时找不到 sprite 会告警一次并跳过；
+- 可与 `.renderMaskPreset()` / `.renderInset()` / `.renderCutout()` 组合；也可以不配遮罩：
+  此时默认遮罩是整颗图标轮廓，星空铺满图标，再由顶层覆盖把边框/图案盖住；
+- 只在使用 Re-Avaritia 的渲染 loader 时生效，支持其 `cosmic`、`eternal`、`hell`、`unstable`、`cosmic_arc`、
+  `halo`、`halo_cosmic`、`halo_eternal` 等模型；**未安装 Re-Avaritia** 时该 Mixin 会被跳过（不会报错、不会硬前置）；
+  若 `renderLoader` 不是 `avaritia:*`，生成资产时会告警一次；
+- 因为它是渲染完成后额外画的一层，不依赖基础图标的烘焙，所以**复合逐帧动画魂石也可以使用**；
+
+```js
+// 真正把彩色边框盖在星空上方（需安装 Re-Avaritia）
+.template('colorful').tint('#ffffff')
+.renderLoader('avaritia:cosmic', '{"cosmic":{"mask":"#mask"}}')
+.renderTopOverlay('colorful_border')
+
+// 自定义顶层覆盖（文件放在 kubejs/assets/mypack/textures/mask/item/my_frame.png）
+.renderTopOverlay('mypack:mask/item/my_frame')
+```
+
+注意与限制：
+
+- 无 `.renderMask` / `.renderMaskPreset` 时，遮罩默认仍按图标轮廓生成（旧行为不变）；
+- 若用了 `#mask` 以外的配置但指定了遮罩选项，遮罩不会生效（客户端日志会告警一次）——配置里记得保留 `#mask`；
+- `.renderBaseOverlay()` 只支持静态图标（模板或 `.icon()`）；复合逐帧动画魂石会告警并忽略叠加；
+- `.tint()` 会同时作用于合成后的基础图标，所以彩色叠加素材请配 `.tint('#ffffff')`（或直接不改颜色）；
+- 彩色预设若直接当掩码（不合成）时只有红通道有效，蓝/青区域星空会变淡/消失；请用灰度预设，或把彩色图用 `.renderBaseOverlay()` 合成进基础图标；
+- `.renderTopOverlay()` 与 `.renderBaseOverlay()` 的区别：前者在星空**上方**、保留贴图原色、对静态/动画图标都有效；后者合成进 layer0 基础图标、在星空**下方**、受 `.tint()` 影响且只支持静态图标；
+- `.renderTopOverlay()` 依赖 Re-Avaritia 1.4.5 的模型类/方法签名；客户端 Mixin 标记为可选（`require = 0`），若日后 Avaritia 版本变化导致方法不匹配，会跳过顶层覆盖而不会崩溃；若无法调用其 `bakeItem`，客户端会告警一次并停用顶层覆盖；
 - loader 所属模组未安装时**自动回退为普通模型**并告警，不会崩溃、不会硬前置；
-- 这些 JSON 写法属于"高级直通"，除了宇宙星光，还可以用 `avaritia:eternal`、`avaritia:hell`、
-  `avaritia:unstable`、`avaritia:halo` 等 Re-Avaritia 自带 loader，或其它模组注册的 loader；
-- 渲染效果是**客户端**行为：模型与 mask 在客户端资源加载时生成，服务端只负责物品逻辑。
+- 除宇宙星光外，还可以用 `avaritia:eternal`、`avaritia:hell`、`avaritia:unstable`、`avaritia:cosmic_arc`、`avaritia:halo`、`avaritia:halo_cosmic`、`avaritia:halo_eternal`
+  等 Re-Avaritia 自带 loader，或其它模组注册的 loader；`.renderTopOverlay()` 对上述 Avaritia 模型同样生效；
+- 渲染效果是**客户端**行为：模型与遮罩在客户端资源加载时生成，服务端只负责物品逻辑。
 
 > Re-Avaritia 的 loader 配置示例（仅供参考，具体字段以对应模组为准）：
 > `{"cosmic":{"mask":"#mask"}}`、`{"eternal":{"mask":"#mask"}}`、`{"hell":{"mask":"#mask"}}`、
@@ -302,6 +400,40 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `dimension` | 切换维度 | — | ❌ |
 | `equip` | 装备魂石 | — | ❌ |
 | `unequip` | 卸下魂石 | — | ❌ |
+| `effect_added` | 获得/刷新药水效果（`MobEffectEvent.Added`） | — | ❌ |
+| `effect_applicable` | 即将被施加药水效果（`MobEffectEvent.Applicable`，**可取消 = 免疫**） | — | ❌ |
+| `effect_removed` | 药水效果结束：到期 / 被移除 / 死亡 | — | ❌ |
+| `block_placed` | 放置方块（可取消 = 取消放置） | — | ❌ |
+| `land` | 落地（`LivingFallEvent`，可取消 = 不掉血） | — | 仅倍率 |
+| `projectile_hit` | 自己发射的投射物命中生物并造成伤害 | 被命中生物 | ✅ |
+| `projectile_fired` | 自己发射出投射物 | — | ❌ |
+| `shield_block` | 盾牌成功格挡（可取消 = 格挡失效） | 攻击者（若有） | ❌ |
+| `level_up` | 玩家经验等级提升（每 20 tick 采样） | — | ❌ |
+| `item_crafted` | 合成获得物品 | — | ❌ |
+| `mount` | 骑上坐骑（可取消） | 坐骑（若是生物） | ❌ |
+| `dismount` | 离开坐骑（可取消） | 坐骑（若是生物） | ❌ |
+| `tame` | 驯服动物（可取消） | 被驯服的动物 | ❌ |
+| `biome_change` | 所在生物群系变化（每 20 tick 采样） | — | ❌ |
+
+**1.0.3 新触发器细则**（`event.getExtra()` 返回 `TriggerExtra` 载体，字段见 3.4 末尾）：
+
+| 触发器 | `extra` 常用字段 | 说明 |
+|---|---|---|
+| `effect_added` | `effect, duration, amplifier, beneficial, source, oldDuration, oldAmplifier` | 不可取消；刷新同效果也会触发，旧值在 `old*` 里（之前没有该效果时为 -1） |
+| `effect_applicable` | `effect, duration, amplifier, beneficial` | `ctx.cancel()` / `event.cancelEvent()` → 免疫；能力自己用 `effect/selfEffect` 施加的效果**不会**再回调（重入哨兵） |
+| `effect_removed` | `effect, duration, amplifier, beneficial, reason` | `reason` = `expired` / `removed` / `death`（按到期事件、死亡状态与剩余时长推断）；同一 tick 的 Remove+Expired 只触发一次 |
+| `block_placed` | `blockState, blockPos, entity` | `ctx.blockState()` / `ctx.blockId()` 与 `.block()/.blockTag()` 条件可用 |
+| `land` | `distance, damageMultiplier` | `ctx.amount` = 下落距离；只有 `multiplyDamage(m)` 生效（改为落地伤害倍率），其它伤害动作无效 |
+| `projectile_hit` | `entity`（投射物）, `living`（被命中者）, `entityType` | 来自 `InoHurtEvent`：有真实伤害，伤害乘区/吸血/取消都可用 |
+| `projectile_fired` | `entity`（投射物）, `entityType` | 不可取消；`ctx.amount` = 初速度 |
+| `shield_block` | `damage`（实际格挡量）, `originalDamage`（原始伤害） | `ctx.amount` = 格挡量，`ctx.target` = 攻击者；`ctx.cancel()` → 格挡失效 |
+| `level_up` | `oldLevel, newLevel` | 采样类：最多约 1 秒延迟，只在升级时触发 |
+| `item_crafted` | `item`（产物 ItemStack 副本） | `ctx.amount` = 产物数量；Shift 批量合成按次触发 |
+| `mount` / `dismount` | `entity`（坐骑）, `entityType` | 同一个 `EntityMountEvent`；取消 = 阻止上/下坐骑 |
+| `tame` | `entity`（动物）, `entityType` | 取消 = 驯服失败 |
+| `biome_change` | `from, to` | 首次观测只建基线不触发；换维度/重生/登出会重置基线 |
+
+- 未知的裸触发器名（不含冒号、也不在内置列表里）不再抛错：按魂石在启动日志告警一次并保留，这条能力永远不会触发；带 `:` 的第三方自定义触发器照常放行。
 
 第三方模组可以通过 Java API 投递**自定义触发器**（`模组id:事件名`），脚本里用同一个 `.ability('其他mod:事件名', ...)` 引用。
 
@@ -332,6 +464,9 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `.hasStone(id)` | 必须已装备该魂石 |
 | `.effectCountAtLeast(n)` | 药水效果数量下限 |
 | `.condition(ctx => ctx.healthPercent() < 0.5)` | 自定义 JS 条件谓词 |
+| `.priority(n)` | 1.0.3：同一触发器上的执行顺序，数值大者先执行（默认 0，相同保持声明顺序） |
+| `.cooldownKey('x')` | 1.0.3：让这条能力的 `.cooldown()` 落到共享键 `k:x` 上，与 `ctx.setCooldown('x', 秒)` / `ctx.cooldownLeft('x')` 是同一个键（键长 ≤ 64） |
+| `.radius(格)` | 1.0.3：范围类触发器半径，1~32（越界收敛并告警一次）；预留给 1.1.0 的 `entity_near`，当前版本不消费 |
 
 ### 3.3 动作（AbilityBuilder）
 
@@ -357,11 +492,11 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `.damageBypass(数值, 伤害类型)` | 同上，绕过无敌帧 |
 | `.interval(tick)` | tick 触发器的检查间隔（默认 20） |
 | `.command('指令')` | 以自身为执行者运行指令 |
-| `.cancel()` | 取消本次伤害事件 |
+| `.cancel()` | 取消本次事件：伤害类触发器 = 取消伤害；`effect_applicable` = 免疫；`block_placed` / `land` / `mount` / `dismount` / `shield_block` / `tame` / `projectile_hit` = 拦截对应事件；其它触发器为 no-op |
 | `.run(ctx => { ... })` | 内联 JS，在条件/动作之后执行 |
 
-> 伤害类动作只在带伤害事件的触发器（`attack`/`hurt`/`damage_final`）上生效；
-> 其它触发器上它们只记录数值，不会造成伤害。需要主动伤害请用 `ctx.command('damage ...')`。
+> 伤害类动作只在带伤害事件的触发器（`attack`/`hurt`/`damage_final`，以及 1.0.3 的 `projectile_hit`）上生效；
+> `land` 上只有 `multiplyDamage` 生效（落地伤害倍率）；其它触发器上只记录数值，不会造成伤害。需要主动伤害请用 `ctx.damage(...)` 或 `ctx.command('damage ...')`。
 
 ### 3.4 内联 JS 的 `ctx` 对象
 
@@ -441,6 +576,30 @@ event.create('vis_soulstone:infinity_soul_stone', 'soul_stone')
 | `ctx.isAllied(entity)` / `ctx.teamName()` | 队伍关系 |
 | `ctx.persistentDouble/String/Boolean(k)` + `setPersistentXxx` | 持久数据 |
 
+**1.0.3 新增：效果 / 标签 / 冷却 / 开关 / 反馈 / 射线 / 调度**
+
+| 方法 | 说明 |
+|---|---|
+| `ctx.effects()` | 佩戴者全部效果，JS 原生数组 `[{id, duration, amplifier, beneficial}]` |
+| `ctx.effectInfo('id')` | 单个效果详情 `{id, duration, amplifier, beneficial}`；没有该效果返回 `null` |
+| `ctx.setEffectDuration('id', ticks)` | 只改剩余时长（tick，`-1` = 无限），成功返回 `true`；不动等级/粒子等其它属性，不触发 Added/Remove/Applicable，改完自动补发原版效果更新包让客户端图标同步 |
+| `ctx.targetHasTag('tag')` | 当前目标是否带该实体类型标签（允许写 `#` 前缀；无目标为 `false`） |
+| `ctx.itemHasTag('tag')` | 当前触发物品（`extra`）是否带该物品标签；1 参重载，2 参 `ctx.itemHasTag(stack, tag)` 仍然可用 |
+| `ctx.toggled()` / `ctx.setToggled(true/false)` | 每实体 × 每能力的持久开关（存实体 NBT `vis_kubejs_soulstone:toggle:<魂石>#<序号>`，默认 `false`） |
+| `ctx.cooldownLeft('x')` | 自定义冷却键 `x` 剩余秒数（就绪返回 0） |
+| `ctx.setCooldown('x', 秒)` | 设置自定义冷却键；`<= 0` 清除。键空间 `k:x`，与 `.cooldownKey('x')` 互通，键长 ≤ 64 |
+| `ctx.message('文本')` / `ctx.message('文本', true)` | 给佩戴者（`ServerPlayer`）发消息；`true` 走物品栏上方，文本截断 256 字符 |
+| `ctx.sound('id', 音量, 音高)` | 只发给佩戴者本人；音量 0~4、音高 0.5~2；id 不存在告警一次 |
+| `ctx.particle('id', 数量, 扩散)` | 只发给佩戴者本人；仅无参数粒子（`SimpleParticleType`，如 `minecraft:flame`、`minecraft:heart`），需要参数的（`dust`/`block` 等）告警一次并跳过；数量 0~256、扩散 0~16 格 |
+| `ctx.raycast(格)` / `ctx.raycast(格, true)` | 从眼睛沿视线发射射线（0~64 格），返回 `{entity, block, blockId, hitPos, distance}` 或 `null`；默认先算方块碰撞再找实体、谁近取谁；`true` 忽略方块只看实体 |
+| `ctx.schedule(延迟tick, fn)` | 延迟后在服务器主线程的 tick 末尾执行一次 `fn(ctx)`；`<= 0` 视为下一 tick |
+| `ctx.repeat(次数, 间隔tick, fn)` | 每 `间隔` tick 执行一次，共 `次数` 次（`<= 0` 为无限），返回带 `cancel()` 的句柄；`fn` 抛异常会记录并终止该循环 |
+| `ctx.cancel()` | 在可取消的触发器上生效（见 3.3 `.cancel()`） |
+
+- 调度回调收到的是能力上下文的快照（`stoneId/abilityIndex/trigger` 保留）；被捕获的 `target` 若已死亡/移除/换维度会被置 `null`；回调**不重走**条件/冷却/概率，也不重投 `SoulStoneEvents`。
+- 每个实体最多 64 个挂起任务，超了告警一次并拒绝；任务不持久化，实体死亡/移除/登出/换维度、停服、数据包重载（`/reload`）都会清理。
+- 新触发器的 `event.getExtra()` 是一个 `TriggerExtra`，公开字段：`entity, living, item, blockState, blockPos, effect, duration, amplifier, beneficial, source, oldDuration, oldAmplifier, reason, instance, entityType, distance, damageMultiplier, damage, originalDamage, oldLevel, newLevel, from, to`（按触发器取用，未用到的保持默认值）。
+
 **附近实体与范围属性**
 
 | 方法 | 说明 |
@@ -484,7 +643,8 @@ ctx.nearbyMinions(16).forEach(minion =>
 - `tick` 触发器默认 **20 tick 检查一次**，可用 `.interval(tick)` 覆盖，或用魂石级
   `.tickInterval(tick)` 设置默认值；不同能力会按序号做相位分散，避免同一 tick 扎堆；
 - 非玩家实体（女仆等）的 `tick` 仍按每秒采样一次，因此实际间隔是"20 tick 的整数倍"。
-- 概率没通过时不会消耗冷却与限次。
+- 概率没通过时不会消耗冷却与限次；
+- 1.0.3：`.cooldownKey('x')` 可把冷却记到共享键 `k:x` 上（自定义键存在实体 NBT `vis_kubejs_soulstone:cd:k:<x>`，跨重登保留），与 `ctx.cooldownLeft/setCooldown` 是同一个键；限次窗口仍按能力自身计数，不受共享键影响。
 
 ---
 
@@ -504,6 +664,16 @@ event.create('vis_soulstone:miner_soul_stone', 'soul_stone')
 - 继承链会递归展开并去重，形成环会报错并跳过该分支；
 - 复合魂石**不能**再声明 `attribute` / `ability`，写了会被忽略并打警告（能力完全来自继承）；
 - 彩蛋相关的继承限制见 [2.5](#25-彩蛋魂石可选)：非彩蛋复合魂石不能继承彩蛋魂石，彩蛋复合魂石只能继承彩蛋魂石。
+- 1.0.3：`.hidden()` 让魂石不出现在创意标签页（仍注册、可 `/give`、仍参与继承/互斥/彩蛋规则）。
+- 1.0.3：`.inheritFilter('attribute', 'ability', 'description')` 白名单（默认三者全选；不传参数 = 都不继承；未知维度启动即抛错）。
+- 1.0.3：`.inheritExcept(...)` 黑名单，三种写法可混用：`'description'`（不要描述）、`'ns:xxx_soul_stone'`（整枚叶子不要：能力与属性都不继承）、`'ns:xxx_soul_stone#2'`（只排除该叶子的第 2 条能力，序号从 0 起、按该叶子的 `.ability()` 声明顺序）。先 filter 后 except；只作用于能力收集、属性计算与描述拼接，`components()` 保持未过滤（互斥、默认材质、自动配方不受影响）。
+
+```js
+event.create('vis_soulstone:quiet_soul_stone', 'soul_stone')
+  .inherit('vis_soulstone:a_soul_stone', 'vis_soulstone:b_soul_stone')
+  .inheritExcept('description', 'vis_soulstone:b_soul_stone#0') // 不要 a/b 的描述，也不要 b 的第 1 条能力
+  .recipe()
+```
 
 ### 4.2 继承的语义
 
@@ -529,6 +699,25 @@ event.create('vis_soulstone:miner_soul_stone', 'soul_stone')
 - 如果整合包里恰好有 `ServerEvents.recipes` 监听，同一 id 还会在运行期再注入一次，二者不会重复；
 - 改动魂石脚本后需要重启游戏/服务器，配方才会重新生成。
 
+**自定义有序配方（1.0.3）**：`.recipe('shaped', pattern, keys)` 生成 `minecraft:crafting_shaped`，并覆盖该魂石的自动无序配方：
+
+```js
+.recipe('shaped', [
+  'ABA',
+  'CDC'
+], {
+  A: 'minecraft:stone',
+  B: '#minecraft:planks',   // # 开头 = 物品标签
+  C: 'minecraft:diamond',
+  D: 'minecraft:stick'
+})
+```
+
+- `pattern` 为 1~3 行、每行 1~3 个字符且等宽，空格表示留空；
+- `keys` 的键是单个字符，值为物品 id 或 `#标签`；pattern 里用到的字符必须在 keys 里定义；
+- 格式不合法（行数/宽度/未定义字符/id 非法）在启动脚本阶段立即抛出带说明的错误；
+- 配方 id 与无序配方相同（`vis_kubejs_soulstone:generated/<命名空间>/<路径>_crafting`），同样写入 `kubejs/data/.../generated/` 并支持运行期注入。
+
 ### 4.4 默认材质：逐帧切换继承魂石的材质
 
 不写 `.template(...)` 也不写 `.icon(...)` 时：
@@ -536,6 +725,8 @@ event.create('vis_soulstone:miner_soul_stone', 'soul_stone')
 - 客户端资源重载时，按继承顺序把每个组成魂石的图标（模板染色 / 自定义纹理 / 我的魂石贴图）竖向拼成 spritesheet；
 - 生成 `<命名空间>:textures/item/<路径>.png` 与 `.png.mcmeta`，逐帧循环；
 - 每帧时长 `.frameTime(tick)`，默认 **20 tick（1 秒）**；
+- 1.0.3：默认在帧之间做**交叉淡化插值**（`.mcmeta` 写入 `"interpolate": true`，`.frameInterpolate(false)` 可回退为原来的硬切）；`interpolate` 与 `frametime` 是乘法关系——过渡总时长仍是 `frametime`，想让切换更利落可配 `.frameTime(10)` 左右（2~3 帧建议 10~14，≥4 帧建议 8~10）；
+- 旧 `.mcmeta` 会被同名覆盖，不需要手工删除；材质/`.mcmeta` 在启动（资源生成）期写入，改脚本后需重启；
 - 找不到某个组成魂石的贴图时会跳过该帧；全部找不到时用 `none` 模板兜底并打警告。
 
 ### 4.5 与「我的魂石」原生能力的兼容
@@ -570,6 +761,8 @@ SoulStoneEvents.attack(event => {
 
 `attack`、`hurt`、`damage_final`、`kill`、`death`、`respawn`、`tick`、`second`、`use`、`use_block`、`finish_use`、`break_block`、`pickup`、`drop`、`heal`、`critical`、`exp`、`dimension`、`equip`、`unequip`。
 
+1.0.3 新增（共 34 个）：`effect_added`、`effect_applicable`、`effect_removed`、`block_placed`、`land`、`projectile_hit`、`projectile_fired`、`shield_block`、`level_up`、`item_crafted`、`mount`、`dismount`、`tame`、`biome_change`。
+
 ### 5.2 事件对象
 
 | 成员 | 说明 |
@@ -588,6 +781,11 @@ SoulStoneEvents.attack(event => {
 | `event.chance(p)/chanceLucky(p)` | 概率 |
 | `event.random()` | 0~1 随机数 |
 | `event.persistentInt(k)` / `event.setPersistentInt(k,v)` | 持久数据 |
+| `event.cancelEvent()` | 1.0.3：取消本次可取消事件（`cancel()` 被 KubeJS `EventJS` 占用，不要用） |
+| `event.targetHasTag(tag)` / `event.itemHasTag(tag)` | 1.0.3：目标实体标签 / 当前触发物品标签 |
+| `event.effects()` / `event.effectInfo(id)` / `event.setEffectDuration(id, ticks)` | 1.0.3：效果列表 / 单个效果 / 改剩余时长（同 `ctx`） |
+| `event.cooldownLeft(id)` / `event.setCooldown(id, sec)` / `event.toggled()` / `event.setToggled(b)` | 1.0.3：共享冷却键 / 能力开关（同 `ctx`） |
+| `event.message/ sound/ particle/ raycast/ schedule/ repeat` | 1.0.3：与 `ctx` 同名方法完全一致 |
 
 完整示例：
 
@@ -688,6 +886,13 @@ SoulStoneAPI.fire(ctx);
 8. **复合魂石的能力/属性声明**会被忽略（只继承组成魂石）。
 9. **内联 JS 能力在服务端执行**，只有服务端可见的效果；客户端表现请用 `command`（粒子/音效）等方式。
 10. **Curios**：本模组不硬性前置 Curios，代码层按"检测到才启用"处理——没有 Curios 时可正常加载（只是魂石不能装备到饰品栏）；有 Curios 时所有 KJS 魂石自动可装备到魂石栏，无需任何配置。我的魂石 1.4.3 自身仍依赖 Curios，因此实际整合包中 Curios 总是存在。
+11. **`entity_near` 触发器与 `.tooltip(ctx => String)` 动态描述行尚未实装**，留待 1.1.0；`.radius(...)` 在 1.0.3 只登记不生效。
+12. **`level_up` / `biome_change` 是采样触发器**：挂在玩家每秒一次的 SECOND 分支（每 20 tick 一次），事件最多有约 1 秒延迟；首次观测只建基线不触发，换维度/重生/登出会重置基线。
+13. **`effect_removed` 的 `reason` 是推断值**：命中 `Expired` 为 `expired`；仅命中 `Remove` 时按「实体正在死亡 → `death`」「剩余时长 ≤ 0 → `expired`」「其它 → `removed`」判断；同一 tick 的 Remove+Expired 只触发一次。
+14. **`effect_applicable` 重入哨兵**：引擎用 `effect()/selfEffect()` 施加效果时不回调 `effect_applicable`/`effect_added`/`effect_removed`；脚本里直接调用 `ctx.selfEffect` 再叠加监听同一触发器不会造成死循环。
+15. **调度任务不持久化**：`ctx.schedule/repeat` 的挂起任务在停服、重登、`/reload`（数据包重载）时清空，不写 NBT；每实体同时最多 64 个。
+16. **客户端反馈只对玩家生效**：`ctx.message/sound/particle` 只发给 `ServerPlayer` 本人，非玩家佩戴者调用为 no-op；`particle` 仅支持无参数粒子。
+17. **`inheritFilter('attribute')` 的边界**：属性被过滤掉的叶子仍会出现在 `ctx.activeStones()` / `event.has()` 中（它可能仍提供能力或描述），只是不参与属性计算与动态属性刷新。
 
 ---
 
@@ -706,6 +911,12 @@ SoulStoneAPI.fire(ctx);
 | `彩蛋魂石规则校验失败，魂石 ... 不会被注册：...` | 彩蛋继承魂石只能继承彩蛋魂石；非彩蛋复合魂石不能继承彩蛋魂石；按日志给出的原因修改，其它魂石不受影响 |
 | 魂石无法装备到魂石栏 | 1.0.3+ 会在启动时自动把 KJS 魂石写入 `kubejs/data/curios/tags/items/soul_stone.json`；确认该文件包含你的魂石 id，增删魂石后需要**重启**（不是 `/reload`） |
 | 材质是紫黑格 | 模板名对应的贴图不存在、`icon` 路径不存在，或资源包未重载（F3+T） |
+| `使用了未知触发器 'xxx'（不在内置列表且没有命名空间）` | 1.0.3 起只是告警：该能力永远不会触发；检查拼写，或写成 `模组id:事件名` 的第三方触发器 |
+| `未知的 inheritFilter 维度 'xxx'` | 只能用 `attribute` / `ability` / `description` |
+| `inheritExcept 只能排除 'description'、'命名空间:魂石id' 或 '命名空间:魂石id#能力序号'` | 按提示改写；能力序号从 0 起，是该叶子 `.ability()` 的声明顺序 |
+| `recipe('shaped', ...) 每行必须等宽 / 用到了字符 'X'，但 keys 里没有定义` | 修正 pattern 或 keys；行数 1~3、每行 1~3 字符、空格留空 |
+| `cooldownKey 最长 64 个字符` | 缩短共享冷却键 |
+| `修改效果时长失败` / `setEffectDuration` 返回 false | 确认效果 id 正确且佩戴者身上确实有该效果、`ticks >= -1`；若日志报 Mixin 注入失败，检查 `MobEffectInstanceAccessor` 是否被其它模组冲突 |
 
 ---
 
@@ -737,8 +948,45 @@ kubejs/
 assets/vis_kubejs_soulstone/textures/item/template/*.png
 ```
 
+---
 
+## 12. 调试命令与配置
 
+需要权限等级 ≥ `debugPermissionLevel`（默认 2，可在 `config/vis_kubejs_soulstone-common.toml` 修改）：
 
+| 命令 | 作用 |
+|---|---|
+| `/soulstone dump` | 打印自己的生效魂石、按触发器分组的能力（含优先级、剩余冷却）、挂起任务数与触发统计 |
+| `/soulstone trace [on\|off]` | 开关逐能力 trace 计时（`on` 时统计每个触发器被执行的次数与平均耗时）；不带参数查看当前状态 |
+| `/soulstone reset` | 清空触发统计与计时 |
 
+配置项（`config/vis_kubejs_soulstone-common.toml`）：
 
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `debugPermissionLevel` | 2 | `/soulstone` 命令所需权限等级（0~4） |
+| `traceEnabled` | false | 启动时是否默认开启 trace 计时 |
+
+性能提示：所有 1.0.3 新触发器都有门闸（没有任何能力/脚本使用时不产生监听开销）；`schedule/repeat` 空队列时每 tick 只做一次空判断；压测可在超平坦世界用 100 只僵尸 + 多枚 tick 类魂石对比 Alt+K 关闭前后的 MSPT。
+
+---
+
+## 13. 版本记录
+
+### 1.0.3（2026-12-16，最终版）
+
+- 新增：复合材质帧插值（`.frameInterpolate`，默认开启）；
+- 新增：14 个内置触发器（`effect_added / effect_applicable / effect_removed / block_placed / land / projectile_hit / projectile_fired / shield_block / level_up / item_crafted / mount / dismount / tame / biome_change`），共 34 个；
+- 新增：`ctx.effects / effectInfo / setEffectDuration / targetHasTag / itemHasTag(1 参) / toggled / setToggled / cooldownLeft / setCooldown / message / sound / particle / raycast / schedule / repeat`；`event.cancelEvent()` 与同名委托；
+- 新增：`.hidden() / .priority() / .radius() / .cooldownKey() / .inheritFilter() / .inheritExcept() / .recipe('shaped', pattern, keys)`；
+- 新增：`/soulstone dump|trace|reset` 调试命令、通用配置、`AbilityStats` 触发统计；
+- 新增 1 个 Mixin：`MobEffectInstanceAccessor`（`@Accessor("duration")`）；
+- 行为变化：未知裸触发器从抛错改为告警一次并保留；现有默认材质复合魂石由硬切变为交叉淡化；
+- 留待 1.1.0：`entity_near` 触发器、`.tooltip(...)` 动态描述行；
+- **最终版补充**：新增模板 `colorful`、`hat`、`note`，更新 `ingot` 画面（共 49 个内置模板）；内置 10 张宇宙星光遮罩预设（灰度 5 + 彩色 5，见 2.6）；新增 `.renderMaskPreset() / .renderInset() / .renderCutout() / .renderBaseOverlay()` 渲染接口（遮罩按轮廓裁剪、内缩腐蚀、挖空、基础叠加；自定义贴图放 `kubejs/assets/<命名空间>/textures/...`，用 `命名空间:路径` 引用）；
+- **最终版补充（顶层覆盖）**：新增 `.renderTopOverlay(预设名或'命名空间:mask/...')`——通过可选客户端 Mixin，在 Re-Avaritia 的模型画完星光/光晕后再画一层覆盖贴图，实现"边框/遮罩盖在星空上方"；不透明处遮住星空、透明处透出下方，不受 `.tint()` 染色；支持 `cosmic / eternal / hell / unstable / cosmic_arc / halo / halo_cosmic / halo_eternal` 模型；自定义图推荐放 `kubejs/assets/<命名空间>/textures/mask/...`；未安装 Re-Avaritia 时自动跳过（不会崩溃）；详见 2.6；
+- 详细变更与英文摘要见工程根 `CHANGELOG.md`；1.0.2 基线源码留档于 `archive/vis_kubejs_soulstone-1.0.2-20261216/`，1.0.3 基线快照在 `archive/vis_kubejs_soulstone-1.0.3-20261216/`，最终版快照（含顶层覆盖）在 `archive/vis_kubejs_soulstone-1.0.3-20261216-final2/`；正式产物 `vis_kubejs_soulstone-1.0.3.jar`。
+
+### 1.0.2
+
+- 上一正式版本（详见 1.0.2 的留档源码与文档）。
